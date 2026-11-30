@@ -32,9 +32,10 @@
 | --- | --- |
 | Firefox add-on (ZIP) | [`auto-refresh-plus-firefox-2.0.0.zip`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-2.0.0.zip) |
 | Firefox add-on (XPI, unsigned) | [`auto-refresh-plus-firefox-2.0.0.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-2.0.0.xpi) |
+| Firefox add-on (XPI, signed) | [`auto-refresh-plus-firefox-2.0.0-signed.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-2.0.0-signed.xpi) |
 | SHA-256 checksums | [`SHA256SUMS.txt`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/SHA256SUMS.txt) |
 
-> The builds are **unsigned**. See [Installation](#installation) for temporary loading and signing options.
+> The ZIP and unsigned XPI are for temporary loading/testing. The **signed XPI** can be installed permanently and is also available on addons.mozilla.org.
 
 ## Features
 
@@ -240,7 +241,8 @@ Compress-Archive -Path manifest.json,background.js,popup.html,popup.css,popup.js
 
 - `auto-refresh-plus-firefox-2.0.0.zip` — installable source package for temporary loading and AMO signing.
 - `auto-refresh-plus-firefox-2.0.0.xpi` — same build, unsigned, for signing/testing.
-- `SHA256SUMS.txt` — SHA-256 checksums for both files.
+- `auto-refresh-plus-firefox-2.0.0-signed.xpi` — signed by addons.mozilla.org, ready for permanent install.
+- `SHA256SUMS.txt` — SHA-256 checksums for the release files.
 
 See [Releases](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases) for all versions.
 

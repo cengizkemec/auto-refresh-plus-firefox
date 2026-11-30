@@ -32,9 +32,10 @@
 | --- | --- |
 | Firefox eklentisi (ZIP) | [`auto-refresh-plus-firefox-2.0.0.zip`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-2.0.0.zip) |
 | Firefox eklentisi (XPI, imzasız) | [`auto-refresh-plus-firefox-2.0.0.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-2.0.0.xpi) |
+| Firefox eklentisi (XPI, imzalı) | [`auto-refresh-plus-firefox-2.0.0-signed.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-2.0.0-signed.xpi) |
 | SHA-256 özetleri | [`SHA256SUMS.txt`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/SHA256SUMS.txt) |
 
-> Paketler **imzasızdır**. Geçici yükleme ve imzalama seçenekleri için [Kurulum](#kurulum) bölümüne bakın.
+> ZIP ve imzasız XPI geçici yükleme/test içindir. **İmzalı XPI** kalıcı olarak kurulabilir ve addons.mozilla.org üzerinde de bulunur.
 
 ## Özellikler
 
@@ -240,7 +241,8 @@ Compress-Archive -Path manifest.json,background.js,popup.html,popup.css,popup.js
 
 - `auto-refresh-plus-firefox-2.0.0.zip` — geçici yükleme ve AMO imzalama için kaynak paketi.
 - `auto-refresh-plus-firefox-2.0.0.xpi` — aynı yapı, imzasız; imzalama/test için.
-- `SHA256SUMS.txt` — iki dosyanın SHA-256 özetleri.
+- `auto-refresh-plus-firefox-2.0.0-signed.xpi` — addons.mozilla.org tarafından imzalanmış, kalıcı kuruluma hazır.
+- `SHA256SUMS.txt` — sürüm dosyalarının SHA-256 özetleri.
 
 Tüm sürümler: [Releases](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases).
 
