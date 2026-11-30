@@ -1,8 +1,8 @@
 {
-  "manifest_version": 2,
+  "manifest_version": 3,
   "default_locale": "en",
   "name": "__MSG_extensionName__",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "__MSG_extensionDescription__",
   "homepage_url": "https://github.com/cengizkemec/auto-refresh-plus-firefox",
   "developer": {
@@ -19,9 +19,10 @@
   "permissions": [
     "storage",
     "tabs",
-    "menus"
+    "menus",
+    "alarms"
   ],
-  "browser_action": {
+  "action": {
     "default_title": "__MSG_extensionName__",
     "default_popup": "popup.html",
     "default_icon": {
@@ -34,8 +35,7 @@
   "background": {
     "scripts": [
       "background.js"
-    ],
-    "persistent": true
+    ]
   },
   "commands": {
     "toggle-auto-refresh": {
@@ -48,7 +48,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "auto-refresh-plus@cengizkemec.github.io",
-      "strict_min_version": "109.0",
+      "strict_min_version": "115.0",
       "data_collection_permissions": {
         "required": [
           "none"

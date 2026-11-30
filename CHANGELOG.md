@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0 — 2026-11-30
+
+- Migrated the extension from Manifest V2 to Manifest V3.
+- Replaced the persistent background ticker with Firefox `browser.alarms` one-time alarms, so the event page can sleep when idle.
+- Preserved 1-second intervals: Firefox one-time alarms support sub-minute delays.
+- Moved active sessions, rule suppression and reload errors into extension session storage so schedules survive the MV3 event page being suspended.
+- Added adaptive countdown alarms: every second for short intervals, less often for long intervals.
+- Background tabs keep refreshing without being active; the popup does not need to stay open.
+- Changed `browser_action` to the MV3 `action` API and the menu context from `browser_action` to `action`.
+- Added the `alarms` permission.
+- Raised the minimum Firefox version to 115 for `storage.session`.
+- Still no host permissions, no content scripts, and no page-content access.
+- Existing auto-start rules, random intervals, hard refresh, menus, shortcuts and English/Turkish UI are preserved.
+- Verified with `web-ext lint` (0 errors), automated MV3 alarm/session tests, and real Firefox end-to-end tests, including a 90-second background-tab run where the event page was suspended and alarms continued the schedule.
+
 ## 1.1.0 — 2026-11-30
 
 - URL-based auto-start rules: save a page address and an interval, and every matching tab starts refreshing automatically.

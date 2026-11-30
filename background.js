@@ -2,7 +2,7 @@
 
 /*
  * Auto Refresh Plus (Firefox)
- * Sekme başına otomatik yenileme zamanlayıcısı ve adres bazlı otomatik başlatma.
+ * Manifest V3 olay sayfası ve alarm tabanlı yenileme zamanlayıcısı.
  */
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -13,27 +13,55 @@ const DEFAULT_SETTINGS = Object.freeze({
   bypassCache: false
 });
 
-const TICK_MS = 250;
 const MIN_INTERVAL = 1;
 const MAX_INTERVAL = 86400;
 const RULES_KEY = "autoStartRules";
+const SESSIONS_KEY = "activeSessions";
+const SUPPRESSED_KEY = "suppressedRules";
+const ERRORS_KEY = "lastErrors";
+
+const REFRESH_ALARM_PREFIX = "arp-refresh:";
+const BADGE_ALARM = "arp-badge";
+const BADGE_FAST_MS = 1000;
+const BADGE_MEDIUM_MS = 10000;
+const BADGE_SLOW_MS = 60000;
+const BADGE_FAST_WINDOW_MS = 100000;
+const BADGE_MEDIUM_WINDOW_MS = 3600000;
 
 const SESSION_COLOR = "#2563eb";
 const ERROR_COLOR = "#dc2626";
 
 const sessions = new Map();
 const lastErrors = new Map();
-/* tabId -> Set<ruleId>: kullanıcı bu sekmede bu kuralları durdurdu. */
 const suppressedRules = new Map();
 
 let lastSettings = { ...DEFAULT_SETTINGS };
 let rules = [];
+
+const sessionArea =
+  browser.storage.session && typeof browser.storage.session.get === "function"
+    ? browser.storage.session
+    : browser.storage.local;
 
 const MENU_TOGGLE = "arp-menu-toggle";
 const MENU_NOW = "arp-menu-now";
 const MENU_PRESETS = "arp-menu-presets";
 const MENU_START_PREFIX = "arp-menu-start:";
 const MENU_INTERVALS = [5, 10, 30, 60, 300, 900];
+
+let operationQueue = Promise.resolve();
+
+function enqueue(task) {
+  const run = () => Promise.resolve().then(task);
+  const result = operationQueue.then(run, run);
+  const safe = result.catch((error) => {
+    console.warn("Auto Refresh Plus: işlem hatası", error);
+    return undefined;
+  });
+
+  operationQueue = safe;
+  return safe;
+}
 
 /* ------------------------------------------------------------------ */
 /* Yerelleştirme                                                       */
@@ -121,8 +149,8 @@ function isRestrictedUrl(url) {
 async function setBadge(tabId, text, color) {
   try {
     await Promise.all([
-      browser.browserAction.setBadgeText({ tabId, text }),
-      browser.browserAction.setBadgeBackgroundColor({ tabId, color })
+      browser.action.setBadgeText({ tabId, text }),
+      browser.action.setBadgeBackgroundColor({ tabId, color })
     ]);
   } catch (error) {
     /* Sekme kapanmış olabilir. */
@@ -131,7 +159,7 @@ async function setBadge(tabId, text, color) {
 
 async function clearBadge(tabId) {
   try {
-    await browser.browserAction.setBadgeText({ tabId, text: "" });
+    await browser.action.setBadgeText({ tabId, text: "" });
   } catch (error) {
     /* Sekme kapanmış olabilir. */
   }
@@ -139,7 +167,7 @@ async function clearBadge(tabId) {
 
 async function setTabTitle(tabId, title) {
   try {
-    await browser.browserAction.setTitle({ tabId, title });
+    await browser.action.setTitle({ tabId, title });
   } catch (error) {
     /* Sekme kapanmış olabilir. */
   }
@@ -174,6 +202,128 @@ async function getActiveTab() {
     tabs = await browser.tabs.query({ active: true, currentWindow: true });
   }
   return tabs[0] || null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Oturum durumunun kalıcılığı                                         */
+/* ------------------------------------------------------------------ */
+
+function toStoredSession(session) {
+  return {
+    tabId: session.tabId,
+    mode: session.mode,
+    interval: session.interval,
+    min: session.min,
+    max: session.max,
+    bypassCache: session.bypassCache,
+    source: session.source,
+    ruleId: session.ruleId,
+    startedAt: session.startedAt,
+    reloads: session.reloads,
+    nextAt: session.nextAt,
+    currentDelay: session.currentDelay
+  };
+}
+
+function normalizeStoredSession(raw) {
+  if (!raw || typeof raw !== "object") return null;
+
+  const tabId = toTabId(raw.tabId);
+  if (tabId === null) return null;
+
+  const nextAt = Number(raw.nextAt);
+  if (!Number.isFinite(nextAt)) return null;
+
+  const settings = normalizeSettings(raw);
+  const startedAt = Number(raw.startedAt);
+  const reloads = Number(raw.reloads);
+  const currentDelay = Number(raw.currentDelay);
+
+  return {
+    tabId,
+    ...settings,
+    source: raw.source === "rule" ? "rule" : "manual",
+    ruleId: typeof raw.ruleId === "string" ? raw.ruleId : null,
+    startedAt: Number.isFinite(startedAt) ? startedAt : Date.now(),
+    reloads: Number.isFinite(reloads) ? Math.max(0, Math.round(reloads)) : 0,
+    nextAt,
+    currentDelay: Number.isFinite(currentDelay)
+      ? Math.max(1, Math.round(currentDelay))
+      : settings.interval,
+    reloading: false,
+    lastBadge: null
+  };
+}
+
+async function loadSessionState() {
+  try {
+    const data = await sessionArea.get({
+      [SESSIONS_KEY]: [],
+      [SUPPRESSED_KEY]: [],
+      [ERRORS_KEY]: []
+    });
+
+    sessions.clear();
+    const storedSessions = Array.isArray(data[SESSIONS_KEY])
+      ? data[SESSIONS_KEY]
+      : [];
+    for (const raw of storedSessions) {
+      const session = normalizeStoredSession(raw);
+      if (session) sessions.set(session.tabId, session);
+    }
+
+    suppressedRules.clear();
+    const storedSuppressed = Array.isArray(data[SUPPRESSED_KEY])
+      ? data[SUPPRESSED_KEY]
+      : [];
+    for (const raw of storedSuppressed) {
+      const tabId = toTabId(raw && raw.tabId);
+      if (tabId === null || !Array.isArray(raw.ruleIds)) continue;
+      const ids = new Set(
+        raw.ruleIds.filter((id) => typeof id === "string" && id.length > 0)
+      );
+      if (ids.size > 0) suppressedRules.set(tabId, ids);
+    }
+
+    lastErrors.clear();
+    const storedErrors = Array.isArray(data[ERRORS_KEY]) ? data[ERRORS_KEY] : [];
+    for (const raw of storedErrors) {
+      const tabId = toTabId(raw && raw.tabId);
+      if (tabId !== null && typeof raw.message === "string" && raw.message) {
+        lastErrors.set(tabId, raw.message);
+      }
+    }
+  } catch (error) {
+    console.warn("Auto Refresh Plus: oturum durumu okunamadı", error);
+    sessions.clear();
+    suppressedRules.clear();
+    lastErrors.clear();
+  }
+}
+
+async function persistSessionState() {
+  try {
+    await sessionArea.set({
+      [SESSIONS_KEY]: Array.from(sessions.values(), toStoredSession),
+      [SUPPRESSED_KEY]: Array.from(
+        suppressedRules.entries(),
+        ([tabId, ids]) => ({ tabId, ruleIds: Array.from(ids) })
+      ),
+      [ERRORS_KEY]: Array.from(
+        lastErrors.entries(),
+        ([tabId, message]) => ({ tabId, message })
+      )
+    });
+  } catch (error) {
+    console.warn("Auto Refresh Plus: oturum durumu kaydedilemedi", error);
+  }
+}
+
+async function clearSessionState() {
+  sessions.clear();
+  lastErrors.clear();
+  suppressedRules.clear();
+  await persistSessionState();
 }
 
 /* ------------------------------------------------------------------ */
@@ -285,16 +435,23 @@ function matchingRuleIds(url) {
 
 function pruneSuppression(tabId, url) {
   const suppressed = suppressedRules.get(tabId);
-  if (!suppressed) return;
+  if (!suppressed) return false;
 
+  let changed = false;
   for (const ruleId of Array.from(suppressed)) {
     const rule = rules.find((item) => item.id === ruleId);
     if (!rule || !rule.enabled || !urlMatchesRule(url, rule.pattern)) {
       suppressed.delete(ruleId);
+      changed = true;
     }
   }
 
-  if (suppressed.size === 0) suppressedRules.delete(tabId);
+  if (suppressed.size === 0) {
+    suppressedRules.delete(tabId);
+    changed = true;
+  }
+
+  return changed;
 }
 
 /* ------------------------------------------------------------------ */
@@ -325,7 +482,10 @@ async function loadRules() {
   }
 }
 
-const ready = Promise.all([loadLastSettings(), loadRules()]);
+const ready = (async () => {
+  await loadLastSettings();
+  await Promise.all([loadRules(), loadSessionState()]);
+})();
 
 async function rememberSettings(settings) {
   lastSettings = { ...settings };
@@ -333,6 +493,128 @@ async function rememberSettings(settings) {
     await browser.storage.local.set({ lastSettings });
   } catch (error) {
     console.warn("Auto Refresh Plus: ayarlar kaydedilemedi", error);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Alarmlar                                                            */
+/* ------------------------------------------------------------------ */
+
+function refreshAlarmName(tabId) {
+  return `${REFRESH_ALARM_PREFIX}${tabId}`;
+}
+
+async function scheduleRefreshAlarm(session) {
+  try {
+    await browser.alarms.create(refreshAlarmName(session.tabId), {
+      when: Math.max(Date.now(), session.nextAt)
+    });
+  } catch (error) {
+    console.warn("Auto Refresh Plus: yenileme alarmı kurulamadı", error);
+  }
+}
+
+async function clearRefreshAlarm(tabId) {
+  try {
+    await browser.alarms.clear(refreshAlarmName(tabId));
+  } catch (error) {
+    /* Alarm zaten temiz olabilir. */
+  }
+}
+
+async function ensureRefreshAlarm(session) {
+  try {
+    const name = refreshAlarmName(session.tabId);
+    const existing = await browser.alarms.get(name);
+    if (!existing) {
+      await browser.alarms.create(name, {
+        when: Math.max(Date.now(), session.nextAt)
+      });
+    }
+  } catch (error) {
+    console.warn("Auto Refresh Plus: yenileme alarmı doğrulanamadı", error);
+  }
+}
+
+function badgeDelayForSession(session, now) {
+  const remaining = Math.max(0, session.nextAt - now);
+  if (remaining <= BADGE_FAST_WINDOW_MS) return BADGE_FAST_MS;
+  if (remaining < BADGE_MEDIUM_WINDOW_MS) return BADGE_MEDIUM_MS;
+  return BADGE_SLOW_MS;
+}
+
+async function scheduleBadgeAlarm() {
+  try {
+    if (sessions.size === 0) {
+      await browser.alarms.clear(BADGE_ALARM);
+      return;
+    }
+
+    const now = Date.now();
+    let delay = Infinity;
+
+    for (const session of sessions.values()) {
+      delay = Math.min(delay, badgeDelayForSession(session, now));
+    }
+
+    if (!Number.isFinite(delay)) delay = BADGE_SLOW_MS;
+
+    await browser.alarms.create(BADGE_ALARM, {
+      when: now + Math.max(250, delay)
+    });
+  } catch (error) {
+    console.warn("Auto Refresh Plus: rozet alarmı kurulamadı", error);
+  }
+}
+
+async function ensureBadgeAlarm() {
+  try {
+    if (sessions.size === 0) {
+      await browser.alarms.clear(BADGE_ALARM);
+      return;
+    }
+
+    const existing = await browser.alarms.get(BADGE_ALARM);
+    if (!existing) await scheduleBadgeAlarm();
+  } catch (error) {
+    console.warn("Auto Refresh Plus: rozet alarmı doğrulanamadı", error);
+  }
+}
+
+async function ensureAllAlarms() {
+  for (const session of sessions.values()) {
+    await ensureRefreshAlarm(session);
+  }
+  await ensureBadgeAlarm();
+}
+
+async function updateSessionChrome(session) {
+  const remaining = Math.max(
+    0,
+    Math.ceil((session.nextAt - Date.now()) / 1000)
+  );
+  const text = formatBadge(remaining);
+  session.lastBadge = text;
+
+  await setBadge(session.tabId, text, SESSION_COLOR);
+  await setTabTitle(session.tabId, sessionTitle(session));
+}
+
+async function updateBadges() {
+  const now = Date.now();
+
+  for (const session of sessions.values()) {
+    if (session.lastBadge === null) {
+      await setTabTitle(session.tabId, sessionTitle(session));
+    }
+
+    const remaining = Math.max(0, Math.ceil((session.nextAt - now) / 1000));
+    const text = formatBadge(remaining);
+
+    if (text !== session.lastBadge) {
+      session.lastBadge = text;
+      await setBadge(session.tabId, text, SESSION_COLOR);
+    }
   }
 }
 
@@ -360,6 +642,7 @@ function sessionState(session) {
   const remaining = Math.max(0, Math.ceil((session.nextAt - Date.now()) / 1000));
   return {
     active: true,
+    tabId: session.tabId,
     mode: session.mode,
     interval: session.interval,
     min: session.min,
@@ -380,6 +663,7 @@ function sessionState(session) {
 function inactiveState(tabId) {
   return {
     active: false,
+    tabId,
     ...lastSettings,
     remaining: 0,
     cycleDuration: 0,
@@ -411,6 +695,7 @@ async function startSession(tabId, rawSettings, options = {}) {
   if (problem) {
     if (!quiet) {
       lastErrors.set(id, problem);
+      await persistSessionState();
       await setBadge(id, "!", ERROR_COLOR);
     }
     return { ok: false, error: problem };
@@ -444,6 +729,9 @@ async function startSession(tabId, rawSettings, options = {}) {
 
   if (remember) await rememberSettings(settings);
   scheduleNext(session, now);
+  await persistSessionState();
+  await scheduleRefreshAlarm(session);
+  await scheduleBadgeAlarm();
 
   session.lastBadge = formatBadge(session.currentDelay);
   await setBadge(id, session.lastBadge, SESSION_COLOR);
@@ -480,8 +768,11 @@ async function stopSession(tabId, options = {}) {
     }
   }
 
+  await persistSessionState();
+  await clearRefreshAlarm(id);
   await clearBadge(id);
   await setTabTitle(id, t("extensionName"));
+  await scheduleBadgeAlarm();
 
   return { ok: true, state: inactiveState(id) };
 }
@@ -500,9 +791,13 @@ async function handleDueSession(session) {
     session.reloads += 1;
     lastErrors.delete(session.tabId);
     scheduleNext(session);
+    await persistSessionState();
+    await scheduleRefreshAlarm(session);
+    await scheduleBadgeAlarm();
 
     session.lastBadge = formatBadge(session.currentDelay);
     await setBadge(session.tabId, session.lastBadge, SESSION_COLOR);
+    await setTabTitle(session.tabId, sessionTitle(session));
   } catch (error) {
     if (sessions.get(session.tabId) !== session) return;
 
@@ -511,6 +806,9 @@ async function handleDueSession(session) {
     lastErrors.set(session.tabId, message);
     sessions.delete(session.tabId);
 
+    await persistSessionState();
+    await clearRefreshAlarm(session.tabId);
+    await scheduleBadgeAlarm();
     await setBadge(session.tabId, "!", ERROR_COLOR);
     await setTabTitle(session.tabId, t("titleFailed"));
   } finally {
@@ -532,6 +830,7 @@ async function refreshNow(tabId, bypassCache) {
   const problem = await ensureReloadable(id);
   if (problem) {
     lastErrors.set(id, problem);
+    await persistSessionState();
     await setBadge(id, "!", ERROR_COLOR);
     return { ok: false, error: problem };
   }
@@ -551,9 +850,15 @@ async function refreshNow(tabId, bypassCache) {
     if (currentSession) {
       currentSession.reloads += 1;
       scheduleNext(currentSession);
+      await persistSessionState();
+      await scheduleRefreshAlarm(currentSession);
+      await scheduleBadgeAlarm();
+
       currentSession.lastBadge = formatBadge(currentSession.currentDelay);
       await setBadge(id, currentSession.lastBadge, SESSION_COLOR);
       await setTabTitle(id, sessionTitle(currentSession));
+    } else {
+      await persistSessionState();
     }
 
     return { ok: true };
@@ -561,6 +866,9 @@ async function refreshNow(tabId, bypassCache) {
     const message = friendlyError(error);
     lastErrors.set(id, message);
     sessions.delete(id);
+    await persistSessionState();
+    await clearRefreshAlarm(id);
+    await scheduleBadgeAlarm();
     await setBadge(id, "!", ERROR_COLOR);
     await setTabTitle(id, t("titleFailed"));
     return { ok: false, error: message };
@@ -574,6 +882,7 @@ async function getState(tabId) {
   if (id === null) {
     return {
       active: false,
+      tabId: null,
       ...lastSettings,
       remaining: 0,
       cycleDuration: 0,
@@ -588,7 +897,14 @@ async function getState(tabId) {
   }
 
   const session = sessions.get(id);
-  return session ? sessionState(session) : inactiveState(id);
+  if (session) {
+    await ensureRefreshAlarm(session);
+    await ensureBadgeAlarm();
+    await updateBadges();
+    return sessionState(session);
+  }
+
+  return inactiveState(id);
 }
 
 async function toggleForTab(tabId) {
@@ -605,29 +921,25 @@ async function toggleForTab(tabId) {
 /* Kuralları sekmelere uygulama                                        */
 /* ------------------------------------------------------------------ */
 
-let syncQueue = Promise.resolve();
-
-function enqueueSync(task) {
-  const run = () => Promise.resolve().then(task);
-  syncQueue = syncQueue.then(run, run).catch((error) => {
-    console.warn("Auto Refresh Plus: kural eşitlemesi başarısız", error);
-  });
-  return syncQueue;
-}
-
 async function handleUrlChange(tabId, url) {
   const id = toTabId(tabId);
   if (id === null) return;
 
   await ready;
-  pruneSuppression(id, url);
+  const changed = pruneSuppression(id, url);
 
   const session = sessions.get(id);
-  if (!session || session.source !== "rule") return;
+  if (!session || session.source !== "rule") {
+    if (changed) await persistSessionState();
+    return;
+  }
 
   const matching = findMatchingRule(url);
   if (!matching || matching.id !== session.ruleId) {
     await stopSession(id, { suppress: false });
+  } else {
+    await updateSessionChrome(session);
+    if (changed) await persistSessionState();
   }
 }
 
@@ -636,17 +948,20 @@ async function syncTab(tabId, url) {
   if (id === null) return;
 
   await ready;
-  pruneSuppression(id, url);
+  const changed = pruneSuppression(id, url);
 
   const matching = findMatchingRule(url);
   const session = sessions.get(id);
 
   if (session && session.source !== "rule") {
+    await updateSessionChrome(session);
+    if (changed) await persistSessionState();
     return;
   }
 
   if (session && session.source === "rule") {
     if (matching && matching.id === session.ruleId) {
+      await updateSessionChrome(session);
       if (session.interval !== matching.seconds || session.mode !== "fixed") {
         await startSession(
           id,
@@ -658,6 +973,8 @@ async function syncTab(tabId, url) {
             quiet: true
           }
         );
+      } else if (changed) {
+        await persistSessionState();
       }
       return;
     }
@@ -665,10 +982,16 @@ async function syncTab(tabId, url) {
     await stopSession(id, { suppress: false });
   }
 
-  if (!matching) return;
+  if (!matching) {
+    if (changed) await persistSessionState();
+    return;
+  }
 
   const suppressed = suppressedRules.get(id);
-  if (suppressed && suppressed.has(matching.id)) return;
+  if (suppressed && suppressed.has(matching.id)) {
+    if (changed) await persistSessionState();
+    return;
+  }
 
   await startSession(
     id,
@@ -700,7 +1023,7 @@ async function syncAllTabs() {
     const url = tab.url || tab.pendingUrl || "";
     if (!url) continue;
 
-    enqueueSync(() => syncTab(tab.id, url));
+    await syncTab(tab.id, url);
   }
 }
 
@@ -709,6 +1032,8 @@ async function handleRulesChanged(rawRules) {
   rules = normalizeRules(rawRules);
   const nextById = new Map(rules.map((rule) => [rule.id, rule]));
 
+  let suppressionChanged = false;
+
   for (const [tabId, ids] of Array.from(suppressedRules.entries())) {
     for (const ruleId of Array.from(ids)) {
       const previous = previousById.get(ruleId);
@@ -716,38 +1041,48 @@ async function handleRulesChanged(rawRules) {
 
       if (!next || (next.enabled && (!previous || !previous.enabled))) {
         ids.delete(ruleId);
+        suppressionChanged = true;
       }
     }
-    if (ids.size === 0) suppressedRules.delete(tabId);
+    if (ids.size === 0) {
+      suppressedRules.delete(tabId);
+      suppressionChanged = true;
+    }
   }
 
+  if (suppressionChanged) await persistSessionState();
+
   await syncAllTabs();
+  await ensureBadgeAlarm();
 }
 
 /* ------------------------------------------------------------------ */
-/* Zamanlayıcı                                                         */
+/* Alarm işleyicileri                                                  */
 /* ------------------------------------------------------------------ */
 
-setInterval(() => {
-  const now = Date.now();
+async function handleBadgeAlarm() {
+  await ready;
+  await updateBadges();
+  await scheduleBadgeAlarm();
+}
 
-  for (const session of Array.from(sessions.values())) {
-    if (!session.active || session.reloading) continue;
+async function handleRefreshAlarm(tabId) {
+  await ready;
 
-    if (now >= session.nextAt) {
-      void handleDueSession(session);
-      continue;
-    }
-
-    const remaining = Math.max(1, Math.ceil((session.nextAt - now) / 1000));
-    const text = formatBadge(remaining);
-
-    if (text !== session.lastBadge) {
-      session.lastBadge = text;
-      void setBadge(session.tabId, text, SESSION_COLOR);
-    }
+  const session = sessions.get(tabId);
+  if (!session) {
+    await clearRefreshAlarm(tabId);
+    return;
   }
-}, TICK_MS);
+
+  if (Date.now() < session.nextAt - 50) {
+    await scheduleRefreshAlarm(session);
+    return;
+  }
+
+  await handleDueSession(session);
+  await scheduleBadgeAlarm();
+}
 
 /* ------------------------------------------------------------------ */
 /* Mesajlar                                                            */
@@ -759,16 +1094,16 @@ browser.runtime.onMessage.addListener((message) => {
 
   switch (message.type) {
     case "arp:get-state":
-      return getState(message.tabId);
+      return enqueue(() => getState(message.tabId));
 
     case "arp:start":
-      return startSession(message.tabId, message.settings);
+      return enqueue(() => startSession(message.tabId, message.settings));
 
     case "arp:stop":
-      return stopSession(message.tabId);
+      return enqueue(() => stopSession(message.tabId));
 
     case "arp:refresh-now":
-      return refreshNow(message.tabId, message.bypassCache);
+      return enqueue(() => refreshNow(message.tabId, message.bypassCache));
 
     default:
       return undefined;
@@ -779,21 +1114,24 @@ browser.runtime.onMessage.addListener((message) => {
 /* Klavye kısayolu                                                     */
 /* ------------------------------------------------------------------ */
 
-browser.commands.onCommand.addListener(async (command) => {
+browser.commands.onCommand.addListener((command) => {
   if (command !== "toggle-auto-refresh") return;
 
-  try {
-    const tab = await getActiveTab();
-    if (!tab || !Number.isInteger(tab.id)) return;
+  void enqueue(async () => {
+    try {
+      await ready;
+      const tab = await getActiveTab();
+      if (!tab || !Number.isInteger(tab.id)) return;
 
-    if (sessions.has(tab.id)) {
-      await stopSession(tab.id);
-    } else {
-      await startSession(tab.id, { ...lastSettings });
+      if (sessions.has(tab.id)) {
+        await stopSession(tab.id);
+      } else {
+        await startSession(tab.id, { ...lastSettings });
+      }
+    } catch (error) {
+      console.warn("Auto Refresh Plus: kısayol hatası", error);
     }
-  } catch (error) {
-    console.warn("Auto Refresh Plus: kısayol hatası", error);
-  }
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -812,19 +1150,19 @@ async function buildMenus() {
   await browser.menus.create({
     id: MENU_TOGGLE,
     title: t("menuToggle"),
-    contexts: ["browser_action"]
+    contexts: ["action"]
   });
 
   await browser.menus.create({
     id: MENU_NOW,
     title: t("menuRefreshNow"),
-    contexts: ["browser_action"]
+    contexts: ["action"]
   });
 
   await browser.menus.create({
     id: MENU_PRESETS,
     title: t("menuStartWith"),
-    contexts: ["browser_action"]
+    contexts: ["action"]
   });
 
   for (const seconds of MENU_INTERVALS) {
@@ -832,42 +1170,44 @@ async function buildMenus() {
       id: `${MENU_START_PREFIX}${seconds}`,
       parentId: MENU_PRESETS,
       title: formatDuration(seconds),
-      contexts: ["browser_action"]
+      contexts: ["action"]
     });
   }
 }
 
-browser.menus.onClicked.addListener(async (info, tab) => {
+browser.menus.onClicked.addListener((info, tab) => {
   if (!tab || !Number.isInteger(tab.id)) return;
   const menuId = String(info.menuItemId);
 
-  try {
-    if (menuId === MENU_NOW) {
-      await refreshNow(tab.id);
-      return;
-    }
+  void enqueue(async () => {
+    try {
+      if (menuId === MENU_NOW) {
+        await refreshNow(tab.id);
+        return;
+      }
 
-    if (menuId === MENU_TOGGLE) {
-      await toggleForTab(tab.id);
-      return;
-    }
+      if (menuId === MENU_TOGGLE) {
+        await toggleForTab(tab.id);
+        return;
+      }
 
-    if (menuId.startsWith(MENU_START_PREFIX)) {
-      const seconds = clampInt(
-        menuId.slice(MENU_START_PREFIX.length),
-        MIN_INTERVAL,
-        MAX_INTERVAL,
-        lastSettings.interval
-      );
-      await startSession(tab.id, {
-        ...lastSettings,
-        mode: "fixed",
-        interval: seconds
-      });
+      if (menuId.startsWith(MENU_START_PREFIX)) {
+        const seconds = clampInt(
+          menuId.slice(MENU_START_PREFIX.length),
+          MIN_INTERVAL,
+          MAX_INTERVAL,
+          lastSettings.interval
+        );
+        await startSession(tab.id, {
+          ...lastSettings,
+          mode: "fixed",
+          interval: seconds
+        });
+      }
+    } catch (error) {
+      console.warn("Auto Refresh Plus: menü hatası", error);
     }
-  } catch (error) {
-    console.warn("Auto Refresh Plus: menü hatası", error);
-  }
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -880,33 +1220,87 @@ browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     (tab && (tab.url || tab.pendingUrl)) ||
     "";
 
-  if (changeInfo && changeInfo.url && url) {
-    enqueueSync(() => handleUrlChange(tabId, url));
+  if (!url) return;
+
+  if (changeInfo && changeInfo.url) {
+    void enqueue(() => handleUrlChange(tabId, url));
   }
 
-  if (changeInfo && changeInfo.status === "complete" && url) {
-    enqueueSync(() => syncTab(tabId, url));
+  if (changeInfo && changeInfo.status === "complete") {
+    void enqueue(() => syncTab(tabId, url));
   }
 });
 
 browser.tabs.onRemoved.addListener((tabId) => {
-  sessions.delete(tabId);
-  lastErrors.delete(tabId);
-  suppressedRules.delete(tabId);
+  void enqueue(async () => {
+    await ready;
+
+    const hadSession = sessions.delete(tabId);
+    const hadError = lastErrors.delete(tabId);
+    const hadSuppression = suppressedRules.delete(tabId);
+
+    await clearRefreshAlarm(tabId);
+    if (hadSession || hadError || hadSuppression) {
+      await persistSessionState();
+    }
+    await scheduleBadgeAlarm();
+  });
 });
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[RULES_KEY]) {
-    void handleRulesChanged(changes[RULES_KEY].newValue);
+    void enqueue(() => handleRulesChanged(changes[RULES_KEY].newValue));
   }
 });
 
-async function initialize() {
-  await ready;
-  await buildMenus();
-  await syncAllTabs();
-}
+browser.alarms.onAlarm.addListener((alarm) => {
+  if (!alarm || typeof alarm.name !== "string") return;
 
-void initialize().catch((error) => {
+  if (alarm.name === BADGE_ALARM) {
+    void enqueue(handleBadgeAlarm);
+    return;
+  }
+
+  if (alarm.name.startsWith(REFRESH_ALARM_PREFIX)) {
+    const tabId = toTabId(alarm.name.slice(REFRESH_ALARM_PREFIX.length));
+    if (tabId !== null) {
+      void enqueue(() => handleRefreshAlarm(tabId));
+    }
+  }
+});
+
+browser.runtime.onInstalled.addListener(() => {
+  void buildMenus().catch((error) => {
+    console.warn("Auto Refresh Plus: menüler oluşturulamadı", error);
+  });
+
+  void enqueue(async () => {
+    await ready;
+    await syncAllTabs();
+    await ensureAllAlarms();
+  });
+});
+
+browser.runtime.onStartup.addListener(() => {
+  void buildMenus().catch((error) => {
+    console.warn("Auto Refresh Plus: menüler oluşturulamadı", error);
+  });
+
+  void enqueue(async () => {
+    await ready;
+    await clearSessionState();
+
+    try {
+      await browser.alarms.clearAll();
+    } catch (error) {
+      /* Alarmlar zaten temiz olabilir. */
+    }
+
+    await syncAllTabs();
+    await ensureAllAlarms();
+  });
+});
+
+void ready.catch((error) => {
   console.warn("Auto Refresh Plus: başlatma başarısız", error);
 });
