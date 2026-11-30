@@ -2,7 +2,7 @@
 
 /*
  * Auto Refresh Plus (Firefox)
- * Sekme başına otomatik yenileme zamanlayıcısı.
+ * Sekme başına otomatik yenileme zamanlayıcısı ve adres bazlı otomatik başlatma.
  */
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -16,14 +16,18 @@ const DEFAULT_SETTINGS = Object.freeze({
 const TICK_MS = 250;
 const MIN_INTERVAL = 1;
 const MAX_INTERVAL = 86400;
+const RULES_KEY = "autoStartRules";
 
 const SESSION_COLOR = "#2563eb";
 const ERROR_COLOR = "#dc2626";
 
 const sessions = new Map();
 const lastErrors = new Map();
+/* tabId -> Set<ruleId>: kullanıcı bu sekmede bu kuralları durdurdu. */
+const suppressedRules = new Map();
 
 let lastSettings = { ...DEFAULT_SETTINGS };
+let rules = [];
 
 const MENU_TOGGLE = "arp-menu-toggle";
 const MENU_NOW = "arp-menu-now";
@@ -145,6 +149,9 @@ function sessionTitle(session) {
   if (session.mode === "random") {
     return t("titleRandom", [String(session.min), String(session.max)]);
   }
+  if (session.source === "rule") {
+    return t("titleRule", [formatDuration(session.interval)]);
+  }
   return t("titleRefreshingEvery", [formatDuration(session.interval)]);
 }
 
@@ -170,6 +177,127 @@ async function getActiveTab() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Otomatik başlatma kuralları                                         */
+/* ------------------------------------------------------------------ */
+
+function normalizeUrlForMatch(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+    .replace(/^www\./, "");
+}
+
+function wildcardToRegExp(pattern) {
+  const escaped = pattern
+    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*");
+  return new RegExp(escaped, "i");
+}
+
+function urlMatchesRule(url, pattern) {
+  const rawPattern = String(pattern || "").trim().toLowerCase();
+  const rawUrl = String(url || "").trim().toLowerCase();
+  if (!rawPattern || !rawUrl) return false;
+
+  const bareUrl = normalizeUrlForMatch(rawUrl);
+  const barePattern = normalizeUrlForMatch(rawPattern);
+
+  if (rawPattern.includes("*")) {
+    const regex = wildcardToRegExp(rawPattern);
+    return regex.test(rawUrl) || regex.test(bareUrl);
+  }
+
+  if (barePattern && bareUrl.includes(barePattern)) return true;
+
+  return rawUrl.includes(rawPattern);
+}
+
+function normalizeRule(item, seenIds) {
+  if (!item || typeof item !== "object") return null;
+
+  const pattern = typeof item.pattern === "string" ? item.pattern.trim() : "";
+  if (!pattern) return null;
+
+  let id = typeof item.id === "string" && item.id.length > 0 ? item.id : null;
+  if (!id || seenIds.has(id)) {
+    id = `rule-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+  seenIds.add(id);
+
+  const seconds = clampInt(item.seconds, MIN_INTERVAL, MAX_INTERVAL, 30);
+  const createdAt =
+    typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
+      ? item.createdAt
+      : Date.now();
+
+  return {
+    id,
+    pattern: pattern.slice(0, 2048),
+    seconds,
+    enabled: item.enabled !== false,
+    createdAt
+  };
+}
+
+function normalizeRules(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  const next = [];
+
+  for (const item of list) {
+    const rule = normalizeRule(item, seen);
+    if (rule) next.push(rule);
+  }
+
+  return next;
+}
+
+function ruleSpecificity(rule) {
+  return normalizeUrlForMatch(rule.pattern).length;
+}
+
+function findMatchingRule(url) {
+  if (!url) return null;
+
+  let best = null;
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    if (!urlMatchesRule(url, rule.pattern)) continue;
+    if (!best || ruleSpecificity(rule) > ruleSpecificity(best)) {
+      best = rule;
+    }
+  }
+  return best;
+}
+
+function matchingRuleIds(url) {
+  const ids = new Set();
+  if (!url) return ids;
+
+  for (const rule of rules) {
+    if (rule.enabled && urlMatchesRule(url, rule.pattern)) {
+      ids.add(rule.id);
+    }
+  }
+  return ids;
+}
+
+function pruneSuppression(tabId, url) {
+  const suppressed = suppressedRules.get(tabId);
+  if (!suppressed) return;
+
+  for (const ruleId of Array.from(suppressed)) {
+    const rule = rules.find((item) => item.id === ruleId);
+    if (!rule || !rule.enabled || !urlMatchesRule(url, rule.pattern)) {
+      suppressed.delete(ruleId);
+    }
+  }
+
+  if (suppressed.size === 0) suppressedRules.delete(tabId);
+}
+
+/* ------------------------------------------------------------------ */
 /* Ayarlar                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -187,7 +315,17 @@ async function loadLastSettings() {
   }
 }
 
-const ready = loadLastSettings();
+async function loadRules() {
+  try {
+    const data = await browser.storage.local.get({ [RULES_KEY]: [] });
+    rules = normalizeRules(data[RULES_KEY]);
+  } catch (error) {
+    console.warn("Auto Refresh Plus: kurallar okunamadı", error);
+    rules = [];
+  }
+}
+
+const ready = Promise.all([loadLastSettings(), loadRules()]);
 
 async function rememberSettings(settings) {
   lastSettings = { ...settings };
@@ -232,6 +370,8 @@ function sessionState(session) {
     reloads: session.reloads,
     startedAt: session.startedAt,
     nextAt: session.nextAt,
+    source: session.source,
+    ruleId: session.ruleId,
     error: null,
     lastSettings: { ...lastSettings }
   };
@@ -246,21 +386,33 @@ function inactiveState(tabId) {
     reloads: 0,
     startedAt: null,
     nextAt: null,
+    source: "manual",
+    ruleId: null,
     error: lastErrors.get(tabId) || null,
     lastSettings: { ...lastSettings }
   };
 }
 
-async function startSession(tabId, rawSettings) {
+async function startSession(tabId, rawSettings, options = {}) {
   const id = toTabId(tabId);
   if (id === null) return { ok: false, error: t("errorInvalidTab") };
 
   await ready;
 
+  const source = options.source === "rule" ? "rule" : "manual";
+  const ruleId =
+    source === "rule" && typeof options.ruleId === "string"
+      ? options.ruleId
+      : null;
+  const quiet = options.quiet === true;
+  const remember = options.remember !== false;
+
   const problem = await ensureReloadable(id);
   if (problem) {
-    lastErrors.set(id, problem);
-    await setBadge(id, "!", ERROR_COLOR);
+    if (!quiet) {
+      lastErrors.set(id, problem);
+      await setBadge(id, "!", ERROR_COLOR);
+    }
     return { ok: false, error: problem };
   }
 
@@ -271,6 +423,8 @@ async function startSession(tabId, rawSettings) {
   const session = {
     tabId: id,
     ...settings,
+    source,
+    ruleId,
     startedAt: previous ? previous.startedAt : now,
     reloads: previous ? previous.reloads : 0,
     active: true,
@@ -281,10 +435,14 @@ async function startSession(tabId, rawSettings) {
     reloading: false
   };
 
+  if (source === "manual") {
+    suppressedRules.delete(id);
+  }
+
   lastErrors.delete(id);
   sessions.set(id, session);
 
-  await rememberSettings(settings);
+  if (remember) await rememberSettings(settings);
   scheduleNext(session, now);
 
   session.lastBadge = formatBadge(session.currentDelay);
@@ -294,12 +452,34 @@ async function startSession(tabId, rawSettings) {
   return { ok: true, state: sessionState(session) };
 }
 
-async function stopSession(tabId) {
+async function stopSession(tabId, options = {}) {
   const id = toTabId(tabId);
   if (id === null) return { ok: false, error: t("errorInvalidTab") };
 
+  await ready;
+
+  const session = sessions.get(id);
+  const suppress = options.suppress !== false && Boolean(session);
+
   sessions.delete(id);
   lastErrors.delete(id);
+
+  if (suppress) {
+    let url = "";
+    try {
+      const tab = await browser.tabs.get(id);
+      url = tab.url || tab.pendingUrl || "";
+    } catch (error) {
+      /* Sekme kapanmış olabilir. */
+    }
+
+    if (url) {
+      const ids = matchingRuleIds(url);
+      if (session && session.ruleId) ids.add(session.ruleId);
+      if (ids.size > 0) suppressedRules.set(id, ids);
+    }
+  }
+
   await clearBadge(id);
   await setTabTitle(id, t("extensionName"));
 
@@ -315,6 +495,8 @@ async function handleDueSession(session) {
       bypassCache: session.bypassCache
     });
 
+    if (sessions.get(session.tabId) !== session) return;
+
     session.reloads += 1;
     lastErrors.delete(session.tabId);
     scheduleNext(session);
@@ -322,6 +504,8 @@ async function handleDueSession(session) {
     session.lastBadge = formatBadge(session.currentDelay);
     await setBadge(session.tabId, session.lastBadge, SESSION_COLOR);
   } catch (error) {
+    if (sessions.get(session.tabId) !== session) return;
+
     console.warn("Auto Refresh Plus: yenileme başarısız", error);
     const message = friendlyError(error);
     lastErrors.set(session.tabId, message);
@@ -396,6 +580,8 @@ async function getState(tabId) {
       reloads: 0,
       startedAt: null,
       nextAt: null,
+      source: "manual",
+      ruleId: null,
       error: t("errorInvalidTab"),
       lastSettings: { ...lastSettings }
     };
@@ -413,6 +599,129 @@ async function toggleForTab(tabId) {
   }
 
   return startSession(tabId, { ...lastSettings });
+}
+
+/* ------------------------------------------------------------------ */
+/* Kuralları sekmelere uygulama                                        */
+/* ------------------------------------------------------------------ */
+
+let syncQueue = Promise.resolve();
+
+function enqueueSync(task) {
+  const run = () => Promise.resolve().then(task);
+  syncQueue = syncQueue.then(run, run).catch((error) => {
+    console.warn("Auto Refresh Plus: kural eşitlemesi başarısız", error);
+  });
+  return syncQueue;
+}
+
+async function handleUrlChange(tabId, url) {
+  const id = toTabId(tabId);
+  if (id === null) return;
+
+  await ready;
+  pruneSuppression(id, url);
+
+  const session = sessions.get(id);
+  if (!session || session.source !== "rule") return;
+
+  const matching = findMatchingRule(url);
+  if (!matching || matching.id !== session.ruleId) {
+    await stopSession(id, { suppress: false });
+  }
+}
+
+async function syncTab(tabId, url) {
+  const id = toTabId(tabId);
+  if (id === null) return;
+
+  await ready;
+  pruneSuppression(id, url);
+
+  const matching = findMatchingRule(url);
+  const session = sessions.get(id);
+
+  if (session && session.source !== "rule") {
+    return;
+  }
+
+  if (session && session.source === "rule") {
+    if (matching && matching.id === session.ruleId) {
+      if (session.interval !== matching.seconds || session.mode !== "fixed") {
+        await startSession(
+          id,
+          { ...lastSettings, mode: "fixed", interval: matching.seconds },
+          {
+            source: "rule",
+            ruleId: matching.id,
+            remember: false,
+            quiet: true
+          }
+        );
+      }
+      return;
+    }
+
+    await stopSession(id, { suppress: false });
+  }
+
+  if (!matching) return;
+
+  const suppressed = suppressedRules.get(id);
+  if (suppressed && suppressed.has(matching.id)) return;
+
+  await startSession(
+    id,
+    { ...lastSettings, mode: "fixed", interval: matching.seconds },
+    {
+      source: "rule",
+      ruleId: matching.id,
+      remember: false,
+      quiet: true
+    }
+  );
+}
+
+async function syncAllTabs() {
+  await ready;
+
+  let tabs = [];
+  try {
+    tabs = await browser.tabs.query({});
+  } catch (error) {
+    console.warn("Auto Refresh Plus: sekmeler okunamadı", error);
+    return;
+  }
+
+  for (const tab of tabs) {
+    if (!tab || !Number.isInteger(tab.id)) continue;
+    if (tab.discarded || tab.status === "loading") continue;
+
+    const url = tab.url || tab.pendingUrl || "";
+    if (!url) continue;
+
+    enqueueSync(() => syncTab(tab.id, url));
+  }
+}
+
+async function handleRulesChanged(rawRules) {
+  const previousById = new Map(rules.map((rule) => [rule.id, rule]));
+  rules = normalizeRules(rawRules);
+  const nextById = new Map(rules.map((rule) => [rule.id, rule]));
+
+  for (const [tabId, ids] of Array.from(suppressedRules.entries())) {
+    for (const ruleId of Array.from(ids)) {
+      const previous = previousById.get(ruleId);
+      const next = nextById.get(ruleId);
+
+      if (!next || (next.enabled && (!previous || !previous.enabled))) {
+        ids.delete(ruleId);
+      }
+    }
+    if (ids.size === 0) suppressedRules.delete(tabId);
+  }
+
+  await syncAllTabs();
 }
 
 /* ------------------------------------------------------------------ */
@@ -562,22 +871,42 @@ browser.menus.onClicked.addListener(async (info, tab) => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Yaşam döngüsü                                                       */
+/* Olaylar / yaşam döngüsü                                             */
 /* ------------------------------------------------------------------ */
+
+browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const url =
+    (changeInfo && changeInfo.url) ||
+    (tab && (tab.url || tab.pendingUrl)) ||
+    "";
+
+  if (changeInfo && changeInfo.url && url) {
+    enqueueSync(() => handleUrlChange(tabId, url));
+  }
+
+  if (changeInfo && changeInfo.status === "complete" && url) {
+    enqueueSync(() => syncTab(tabId, url));
+  }
+});
 
 browser.tabs.onRemoved.addListener((tabId) => {
   sessions.delete(tabId);
   lastErrors.delete(tabId);
+  suppressedRules.delete(tabId);
 });
 
-browser.runtime.onInstalled.addListener(() => {
-  void buildMenus();
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[RULES_KEY]) {
+    void handleRulesChanged(changes[RULES_KEY].newValue);
+  }
 });
 
-browser.runtime.onStartup.addListener(() => {
-  void buildMenus();
-});
+async function initialize() {
+  await ready;
+  await buildMenus();
+  await syncAllTabs();
+}
 
-void buildMenus().catch((error) => {
-  console.warn("Auto Refresh Plus: menüler oluşturulamadı", error);
+void initialize().catch((error) => {
+  console.warn("Auto Refresh Plus: başlatma başarısız", error);
 });

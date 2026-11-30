@@ -5,7 +5,7 @@
 <h1 align="center">Firefox için Auto Refresh Plus</h1>
 
 <p align="center">
-  Herhangi bir sekmeyi seçtiğiniz aralıkla otomatik yeniler — canlı geri sayım rozeti, hazır aralıklar, rastgele süre ve isteğe bağlı önbellek atlama ile.
+  Herhangi bir sekmeyi seçtiğiniz aralıkla otomatik yeniler — canlı geri sayım rozeti, hazır aralıklar, rastgele süre, isteğe bağlı önbellek atlama ve adres bazlı otomatik başlatma kuralları ile.
 </p>
 
 <p align="center">
@@ -30,8 +30,8 @@
 
 | Paket | Dosya |
 | --- | --- |
-| Firefox eklentisi (ZIP) | [`auto-refresh-plus-firefox-1.0.0.zip`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.0.0.zip) |
-| Firefox eklentisi (XPI, imzasız) | [`auto-refresh-plus-firefox-1.0.0.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.0.0.xpi) |
+| Firefox eklentisi (ZIP) | [`auto-refresh-plus-firefox-1.1.0.zip`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.1.0.zip) |
+| Firefox eklentisi (XPI, imzasız) | [`auto-refresh-plus-firefox-1.1.0.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.1.0.xpi) |
 | SHA-256 özetleri | [`SHA256SUMS.txt`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/SHA256SUMS.txt) |
 
 > Paketler **imzasızdır**. Geçici yükleme ve imzalama seçenekleri için [Kurulum](#kurulum) bölümüne bakın.
@@ -39,6 +39,7 @@
 ## Özellikler
 
 - **Sekme başına yenileme planı** — her sekmenin kendi aralığı vardır; sekme değiştirmek veya popup'ı kapatmak zamanlayıcıyı durdurmaz.
+- **Otomatik başlatma kuralları** — bir sayfa adresi ve aralık kaydedin; eşleşen her sekme otomatik yenilenmeye başlar. Kısmi adresler ve `*` joker karakteri desteklenir.
 - **Esnek aralıklar** — 1 saniyeden 86.400 saniyeye (24 saat) kadar.
 - **Hazır aralıklar** — 5 sn, 10 sn, 30 sn, 1 dk, 5 dk ve 15 dk.
 - **Rastgele aralık** — en az ve en çok süreyi seçin; her yenilemede yeni bir rastgele süre hesaplanır.
@@ -82,6 +83,15 @@ Sürümdeki `.xpi`, `.zip` ile aynı yapıdır; imzalama/test için paketlenmiş
 
 Araç çubuğu rozeti bir sonraki yenilemeye kalan süreyi gösterir. Popup'tan **Durdur**, `Alt+Shift+R` kısayolu veya araç çubuğu simgesine sağ tıklayıp **Otomatik yenilemeyi başlat / durdur** ile durdurabilirsiniz.
 
+### Otomatik başlatma kuralları
+
+1. Eklenti popup'ını açın ve **Otomatik başlatma kuralları** bölümünü genişletin.
+2. Bir sayfa adresi girin — tam URL veya bir parçası, örneğin `google.com/drive`. **Bu sayfa** düğmesi açık sekmenin adresini doldurur. `*` joker karakter olarak çalışır.
+3. Aralığı saniye olarak girin ve **Kural ekle**'ye basın.
+4. Adresi eşleşen açık veya yeni sekmeler otomatik yenilenmeye başlar. Kuralı duraklatmak için anahtarı, silmek için × düğmesini kullanın.
+
+Kurallar yerel olarak saklanır. Eşleşen sayfadan ayrılınca zamanlayıcı durur; geri dönünce yeniden başlar. Popup'tan kural kaynaklı bir yenilemeyi durdurmak, o sayfada kuralı siz sayfadan ayrılana kadar bastırır.
+
 ### Araç çubuğu sağ tık menüsü
 
 Eklenti simgesine sağ tıklayarak:
@@ -101,8 +111,9 @@ Kısayolu `about:addons` → dişli → **Manage Extension Shortcuts** bölümü
 ### Davranış notları
 
 - Ayarlar **sekme bazlıdır**. Farklı sekmeler farklı aralıklarla yenilenebilir.
+- Otomatik başlatma kuralları yalnızca etkin sekmeye değil, eşleşen tüm sekmelere uygulanır. Bir sekmede elle başlatılmış oturum varsa o oturum kurallara göre önceliklidir.
 - Sekme kapanınca zamanlayıcı durur.
-- Firefox yeniden başlayınca tüm planlar temizlenir; son kullanılan ayarlar bir sonraki başlatma için saklanır.
+- Firefox yeniden başlayınca etkin planlar temizlenir; son kullanılan ayarlar ve otomatik başlatma kuralları bir sonraki başlatma için saklanır.
 - Sayfa yüklenmesi aralıktan uzun sürerse bir sonraki geri sayım, yenileme isteğinden sonra başlar; sayfanın tamamen yüklenmesi beklenmez.
 - Eklentilerin yenileyemediği sayfalar (`about:`, `moz-extension:`, `view-source:`, `data:` ve benzerleri) hata ile reddedilir.
 - POST sonucu sayfalarında yenileme, Firefox'un "formu yeniden gönder" onayını gösterebilir.
@@ -114,6 +125,7 @@ Bu, derleme adımı ve üçüncü taraf bağımlılığı olmayan düz bir WebEx
 - `background.js`, `Map<tabId, oturum>` ve 250 ms'lik bir zamanlayıcı tutar.
 - Oturum; aralık/rastgele aralık, sonraki yenileme zamanı, mevcut döngü süresi ve yenileme sayısını saklar.
 - Geri sayım sıfıra ulaşınca `browser.tabs.reload(tabId, { bypassCache })` çağrılır, sekme rozeti güncellenir ve sonraki döngü planlanır.
+- Sayfa yüklemelerinde, gezinmede, başlangıçta ve kural değişikliklerinde arka plan, her sekmenin URL'sini kayıtlı `autoStartRules` ile karşılaştırır. Eşleşen kural `source: "rule"` etiketli normal bir oturum başlatır; adresten ayrılınca oturum durur.
 - Popup yalnızca mesaj okur/gönderir; zamanlayıcıyı yönetmez. Bu yüzden popup kapanınca yenileme etkilenmez.
 - Manifest V2 bilinçli olarak kullanılmıştır: Firefox MV2 kalıcı arka plan sayfasını destekler ve dakika altı zamanlayıcılar güvenilir çalışır. Firefox MV2 eklentilerini desteklemeye devam etmektedir.
 - Tüm arayüz ve mesajlar `browser.i18n` ile `_locales/en` ve `_locales/tr` üzerinden yerelleştirilir.
@@ -149,7 +161,7 @@ auto-refresh-plus-firefox/
 
 | İzin | Neden gerekli? |
 | --- | --- |
-| `storage` | Son kullanılan aralığı, rastgele aralığı ve önbellek atlama tercihini hatırlamak. |
+| `storage` | Son kullanılan aralığı, rastgele aralığı, önbellek atlama tercihini ve otomatik başlatma kurallarını hatırlamak. |
 | `tabs` | Popup için etkin sekmenin başlığını okumak ve `tabs.reload()` çağırmak. |
 | `menus` | Araç çubuğu simgesine sağ tık menüsü eklemek. |
 
@@ -157,7 +169,7 @@ Eklenti `<all_urls>` izni istemez ve content script enjekte etmez. Sayfa içeri�
 
 ## Gizlilik
 
-Hiçbir veri toplanmaz, iletilmez, satılmaz veya paylaşılmaz. Saklanan tek veri, Firefox yerel eklenti depolamasındaki son yenileme ayarıdır. Etkin zamanlayıcılar bellekte tutulur; sekme kapanınca veya Firefox yeniden başlayınca silinir.
+Hiçbir veri toplanmaz, iletilmez, satılmaz veya paylaşılmaz. Saklanan veriler, Firefox yerel eklenti depolamasındaki son yenileme ayarı ve oluşturduğunuz otomatik başlatma kurallarıdır. Etkin zamanlayıcılar bellekte tutulur; sekme kapanınca veya Firefox yeniden başlayınca silinir.
 
 Tam [gizlilik politikasını](PRIVACY.md) okuyun. Manifest `data_collection_permissions.required = ["none"]` bildirir.
 
@@ -205,7 +217,7 @@ Depo `web-ext lint` ile (0 hata) ve popup, arka plan mesajlaşması ve yerelleş
 Yalnızca çalışma zamanı dosyalarını ekleyin (`docs/`, README dosyaları ve geliştirme dosyaları hariç):
 
 ```bash
-zip -r auto-refresh-plus-firefox-1.0.0.zip \
+zip -r auto-refresh-plus-firefox-1.1.0.zip \
   manifest.json background.js popup.html popup.css popup.js \
   icons _locales LICENSE
 ```
@@ -214,13 +226,13 @@ Windows PowerShell:
 
 ```powershell
 Compress-Archive -Path manifest.json,background.js,popup.html,popup.css,popup.js,icons,_locales,LICENSE `
-  -DestinationPath auto-refresh-plus-firefox-1.0.0.zip
+  -DestinationPath auto-refresh-plus-firefox-1.1.0.zip
 ```
 
 ## Sürüm dosyaları
 
-- `auto-refresh-plus-firefox-1.0.0.zip` — geçici yükleme ve AMO imzalama için kaynak paketi.
-- `auto-refresh-plus-firefox-1.0.0.xpi` — aynı yapı, imzasız; imzalama/test için.
+- `auto-refresh-plus-firefox-1.1.0.zip` — geçici yükleme ve AMO imzalama için kaynak paketi.
+- `auto-refresh-plus-firefox-1.1.0.xpi` — aynı yapı, imzasız; imzalama/test için.
 - `SHA256SUMS.txt` — iki dosyanın SHA-256 özetleri.
 
 Tüm sürümler: [Releases](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases).

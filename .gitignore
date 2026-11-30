@@ -2,6 +2,8 @@
 *.xpi
 web-ext-artifacts/
 dist/
+.amo-upload-uuid
+.web-extension-id
 .DS_Store
 Thumbs.db
 __preview-*.html

@@ -4,7 +4,7 @@
     "description": "Eklenti adı."
   },
   "extensionDescription": {
-    "message": "Herhangi bir sekmeyi seçtiğiniz aralıkla otomatik yeniler. Geri sayım rozeti, hazır aralıklar, rastgele süre ve önbelleği atlama desteği.",
+    "message": "Herhangi bir sekmeyi seçtiğiniz aralıkla otomatik yeniler. Geri sayım rozeti, hazır aralıklar, rastgele süre, önbelleği atlama ve adres bazlı otomatik başlatma kuralları.",
     "description": "Eklenti açıklaması."
   },
   "commandToggleDescription": {
@@ -83,7 +83,7 @@
     "message": "Şimdi yenile"
   },
   "footerScope": {
-    "message": "Yalnızca bu sekme için geçerli"
+    "message": "Elle yenileme yalnızca bu sekme için geçerli"
   },
   "statusEvery": {
     "message": "Her $1 yenileniyor"
@@ -151,6 +151,12 @@
   "titleFailed": {
     "message": "Auto Refresh Plus — yenileme başarısız"
   },
+  "titleRule": {
+    "message": "Auto Refresh Plus — her $1 otomatik başlatılıyor"
+  },
+  "statusRule": {
+    "message": "Otomatik başlatma kuralı: $1"
+  },
   "menuToggle": {
     "message": "Otomatik yenilemeyi başlat / durdur"
   },
@@ -159,6 +165,78 @@
   },
   "menuStartWith": {
     "message": "Aralıkla başlat"
+  },
+  "rulesTitle": {
+    "message": "Otomatik başlatma kuralları"
+  },
+  "rulesSummaryEmpty": {
+    "message": "Eşleşen sayfaları otomatik yenile"
+  },
+  "rulesSummaryOne": {
+    "message": "1 kural"
+  },
+  "rulesSummaryCount": {
+    "message": "$1 kural"
+  },
+  "rulesHint": {
+    "message": "Tam URL veya bir parçası yeterli, ör. google.com/drive. Eşleşen sayfalar otomatik yenilenir. * joker karakterdir."
+  },
+  "rulesEmpty": {
+    "message": "Henüz otomatik başlatma kuralı yok."
+  },
+  "ruleUrlLabel": {
+    "message": "Sayfa adresi"
+  },
+  "ruleUrlPlaceholder": {
+    "message": "google.com/drive"
+  },
+  "ruleUseCurrentButton": {
+    "message": "Bu sayfa"
+  },
+  "ruleSecondsLabel": {
+    "message": "Her"
+  },
+  "ruleAddButton": {
+    "message": "Kural ekle"
+  },
+  "ruleEvery": {
+    "message": "Her $1"
+  },
+  "rulePausedMeta": {
+    "message": "Duraklatıldı · her $1"
+  },
+  "rulePauseTitle": {
+    "message": "Kuralı duraklat"
+  },
+  "ruleResumeTitle": {
+    "message": "Kuralı sürdür"
+  },
+  "ruleDeleteTitle": {
+    "message": "Kuralı sil"
+  },
+  "errorRulePattern": {
+    "message": "Bir sayfa adresi girin."
+  },
+  "errorRuleInterval": {
+    "message": "Aralık 1 ile 86400 saniye arasında olmalı."
+  },
+  "errorRuleSave": {
+    "message": "Kural kaydedilemedi."
+  },
+  "ruleStatusAdded": {
+    "message": "Kural eklendi."
+  },
+  "ruleStatusUpdated": {
+    "message": "Kural güncellendi."
+  },
+  "ruleStatusDeleted": {
+    "message": "Kural silindi."
+  },
+  "ruleStatusEnabled": {
+    "message": "Kural etkinleştirildi."
+  },
+  "ruleStatusPaused": {
+    "message": "Kural duraklatıldı."
   },
   "durationSeconds": {
     "message": "$1 sn"

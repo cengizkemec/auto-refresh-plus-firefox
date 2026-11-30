@@ -5,7 +5,7 @@
 <h1 align="center">Auto Refresh Plus for Firefox</h1>
 
 <p align="center">
-  Automatically refresh any tab at your chosen interval — with a live countdown badge, quick presets, random timing, and optional cache bypass.
+  Automatically refresh any tab at your chosen interval — with a live countdown badge, quick presets, random timing, optional cache bypass, and URL-based auto-start rules.
 </p>
 
 <p align="center">
@@ -30,8 +30,8 @@
 
 | Package | File |
 | --- | --- |
-| Firefox add-on (ZIP) | [`auto-refresh-plus-firefox-1.0.0.zip`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.0.0.zip) |
-| Firefox add-on (XPI, unsigned) | [`auto-refresh-plus-firefox-1.0.0.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.0.0.xpi) |
+| Firefox add-on (ZIP) | [`auto-refresh-plus-firefox-1.1.0.zip`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.1.0.zip) |
+| Firefox add-on (XPI, unsigned) | [`auto-refresh-plus-firefox-1.1.0.xpi`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/auto-refresh-plus-firefox-1.1.0.xpi) |
 | SHA-256 checksums | [`SHA256SUMS.txt`](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases/latest/download/SHA256SUMS.txt) |
 
 > The builds are **unsigned**. See [Installation](#installation) for temporary loading and signing options.
@@ -39,6 +39,7 @@
 ## Features
 
 - **Per-tab refresh schedules** — every tab has its own interval; switching tabs or closing the popup does not stop the timer.
+- **Auto-start rules** — save a page address and an interval, and every matching tab starts refreshing automatically. Supports partial addresses and `*` wildcards.
 - **Flexible intervals** — from 1 second to 86,400 seconds (24 hours).
 - **Quick presets** — 5 s, 10 s, 30 s, 1 min, 5 min, and 15 min.
 - **Random interval mode** — choose a minimum and maximum delay; a new random delay is picked for every refresh.
@@ -82,6 +83,15 @@ The `.xpi` in the release is the same build as the `.zip`, packaged for signing/
 
 The badge on the toolbar icon counts down to the next refresh. Press **Stop** in the popup, use `Alt+Shift+R`, or right-click the toolbar icon and choose **Start / stop auto refresh**.
 
+### Auto-start rules
+
+1. Open the extension popup and expand **Auto-start rules**.
+2. Enter a page address — a full URL or part of it, for example `google.com/drive`. Use **This page** to fill the current tab's address. `*` works as a wildcard.
+3. Set the interval in seconds and press **Add rule**.
+4. Every open or future tab whose address matches starts refreshing automatically. Use the switch to pause a rule and the × button to delete it.
+
+Rules are stored locally. Leaving a matching page stops its timer; returning starts it again. Stopping a rule-started refresh from the popup suppresses that rule on the current page until you leave it.
+
 ### Toolbar right-click menu
 
 Right-click the extension icon to:
@@ -101,8 +111,9 @@ Firefox lets you change this shortcut under `about:addons` → gear → **Manage
 ### Behavior notes
 
 - Settings are **per tab**. Different tabs can refresh at different intervals.
+- Auto-start rules apply to every matching tab, not just the active one. When a manual session is active on a tab, it takes priority over matching rules.
 - Closing the tab stops its timer.
-- Restarting Firefox clears all schedules; the last used settings are remembered for the next start.
+- Restarting Firefox clears active schedules; the last used settings and your auto-start rules are remembered for the next start.
 - If a page takes longer than the interval to load, the next countdown starts after the reload is requested, not after the page finishes loading.
 - Pages that cannot be reloaded by extensions (`about:`, `moz-extension:`, `view-source:`, `data:`, and similar) are rejected with an error.
 - A POST result page may show Firefox's "resubmit form" confirmation when refreshed.
@@ -114,6 +125,7 @@ This is a plain WebExtension with no build step and no third-party dependencies.
 - `background.js` keeps a `Map<tabId, session>` and a 250 ms ticker.
 - A session stores the interval/random range, next refresh timestamp, current cycle duration, and reload count.
 - When the countdown reaches zero, the extension calls `browser.tabs.reload(tabId, { bypassCache })`, updates the per-tab badge, and schedules the next cycle.
+- On page loads, navigation, startup, and rule changes, the background matches each tab's URL against the saved `autoStartRules`. A matching rule starts a normal session with `source: "rule"`; navigating away stops that session.
 - The popup only reads/sends messages; it does not own the timer, so closing it does not affect refresh behavior.
 - Manifest V2 is used intentionally: Firefox MV2 supports a persistent background page, which makes sub-minute timers reliable. Firefox still supports MV2 add-ons.
 - The UI and all messages are localized with `browser.i18n` using `_locales/en` and `_locales/tr`.
@@ -149,7 +161,7 @@ auto-refresh-plus-firefox/
 
 | Permission | Why it is needed |
 | --- | --- |
-| `storage` | Remember the last used interval, random range, and cache-bypass preference. |
+| `storage` | Remember the last used interval, random range, cache-bypass preference, and auto-start rules. |
 | `tabs` | Read the active tab's title for the popup and call `tabs.reload()`. |
 | `menus` | Add the right-click menu to the toolbar icon. |
 
@@ -157,7 +169,7 @@ The extension does **not** request `<all_urls>` or inject content scripts. It ca
 
 ## Privacy
 
-No data is collected, transmitted, sold, or shared. The only stored data is the last refresh configuration in Firefox's local extension storage. Active timers live in memory and are discarded when the tab closes or Firefox restarts.
+No data is collected, transmitted, sold, or shared. The only stored data is the last refresh configuration and the auto-start rules you create, both in Firefox's local extension storage. Active timers live in memory and are discarded when the tab closes or Firefox restarts.
 
 Read the full [privacy policy](PRIVACY.md). The manifest declares `data_collection_permissions.required = ["none"]`.
 
@@ -205,7 +217,7 @@ The repository is checked with `web-ext lint` (0 errors) and automated smoke tes
 Include only runtime files (not `docs/`, README files, or development files):
 
 ```bash
-zip -r auto-refresh-plus-firefox-1.0.0.zip \
+zip -r auto-refresh-plus-firefox-1.1.0.zip \
   manifest.json background.js popup.html popup.css popup.js \
   icons _locales LICENSE
 ```
@@ -214,13 +226,13 @@ Windows PowerShell:
 
 ```powershell
 Compress-Archive -Path manifest.json,background.js,popup.html,popup.css,popup.js,icons,_locales,LICENSE `
-  -DestinationPath auto-refresh-plus-firefox-1.0.0.zip
+  -DestinationPath auto-refresh-plus-firefox-1.1.0.zip
 ```
 
 ## Release assets
 
-- `auto-refresh-plus-firefox-1.0.0.zip` — installable source package for temporary loading and AMO signing.
-- `auto-refresh-plus-firefox-1.0.0.xpi` — same build, unsigned, for signing/testing.
+- `auto-refresh-plus-firefox-1.1.0.zip` — installable source package for temporary loading and AMO signing.
+- `auto-refresh-plus-firefox-1.1.0.xpi` — same build, unsigned, for signing/testing.
 - `SHA256SUMS.txt` — SHA-256 checksums for both files.
 
 See [Releases](https://github.com/cengizkemec/auto-refresh-plus-firefox/releases) for all versions.

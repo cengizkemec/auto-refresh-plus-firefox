@@ -4,7 +4,7 @@
     "description": "Add-on name."
   },
   "extensionDescription": {
-    "message": "Automatically refresh any tab at your chosen interval, with a countdown badge, quick presets, random timing and cache bypass.",
+    "message": "Automatically refresh any tab at your chosen interval, with a countdown badge, quick presets, random timing, cache bypass and URL-based auto-start rules.",
     "description": "Add-on description."
   },
   "commandToggleDescription": {
@@ -83,7 +83,7 @@
     "message": "Refresh now"
   },
   "footerScope": {
-    "message": "Applies to this tab only"
+    "message": "Manual refresh applies to this tab only"
   },
   "statusEvery": {
     "message": "Refreshing every $1"
@@ -151,6 +151,12 @@
   "titleFailed": {
     "message": "Auto Refresh Plus — refresh failed"
   },
+  "titleRule": {
+    "message": "Auto Refresh Plus — auto-start every $1"
+  },
+  "statusRule": {
+    "message": "Auto-start rule: $1"
+  },
   "menuToggle": {
     "message": "Start / stop auto refresh"
   },
@@ -159,6 +165,78 @@
   },
   "menuStartWith": {
     "message": "Start with interval"
+  },
+  "rulesTitle": {
+    "message": "Auto-start rules"
+  },
+  "rulesSummaryEmpty": {
+    "message": "Refresh matching pages automatically"
+  },
+  "rulesSummaryOne": {
+    "message": "1 rule"
+  },
+  "rulesSummaryCount": {
+    "message": "$1 rules"
+  },
+  "rulesHint": {
+    "message": "Full URL or part of it, e.g. google.com/drive. Matching pages refresh automatically. * is a wildcard."
+  },
+  "rulesEmpty": {
+    "message": "No auto-start rules yet."
+  },
+  "ruleUrlLabel": {
+    "message": "Page address"
+  },
+  "ruleUrlPlaceholder": {
+    "message": "google.com/drive"
+  },
+  "ruleUseCurrentButton": {
+    "message": "This page"
+  },
+  "ruleSecondsLabel": {
+    "message": "Every"
+  },
+  "ruleAddButton": {
+    "message": "Add rule"
+  },
+  "ruleEvery": {
+    "message": "Every $1"
+  },
+  "rulePausedMeta": {
+    "message": "Paused · every $1"
+  },
+  "rulePauseTitle": {
+    "message": "Pause rule"
+  },
+  "ruleResumeTitle": {
+    "message": "Resume rule"
+  },
+  "ruleDeleteTitle": {
+    "message": "Delete rule"
+  },
+  "errorRulePattern": {
+    "message": "Enter a page address."
+  },
+  "errorRuleInterval": {
+    "message": "The interval must be between 1 and 86400 seconds."
+  },
+  "errorRuleSave": {
+    "message": "The rule could not be saved."
+  },
+  "ruleStatusAdded": {
+    "message": "Rule added."
+  },
+  "ruleStatusUpdated": {
+    "message": "Rule updated."
+  },
+  "ruleStatusDeleted": {
+    "message": "Rule deleted."
+  },
+  "ruleStatusEnabled": {
+    "message": "Rule enabled."
+  },
+  "ruleStatusPaused": {
+    "message": "Rule paused."
   },
   "durationSeconds": {
     "message": "$1 s"

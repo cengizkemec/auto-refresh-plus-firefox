@@ -25,6 +25,7 @@
     <div class="status-meta">
       <p class="status-title" id="status-title" data-i18n="statusTitleOff">Auto refresh is off</p>
       <p class="status-sub" id="status-sub" data-i18n="statusSubOff">Choose an interval and press start.</p>
+      <p class="status-rule" id="status-rule" hidden></p>
       <p class="reloads" id="reloads"></p>
     </div>
   </section>
@@ -91,8 +92,45 @@
     </div>
   </form>
 
+  <section class="rules-card" id="rules-card">
+    <button type="button" class="rules-head" id="rules-toggle" aria-expanded="false" aria-controls="rules-body">
+      <span class="rules-head-copy">
+        <strong data-i18n="rulesTitle">Auto-start rules</strong>
+        <small id="rules-summary" data-i18n="rulesSummaryEmpty">Refresh matching pages automatically</small>
+      </span>
+      <span class="rules-chevron" aria-hidden="true"></span>
+    </button>
+
+    <div class="rules-body" id="rules-body" hidden>
+      <p class="rules-hint" data-i18n="rulesHint">When a page address matches, refreshing starts automatically. Use * as a wildcard.</p>
+
+      <form id="rule-form" class="rule-form" novalidate>
+        <label class="rule-label" for="rule-url" data-i18n="ruleUrlLabel">Page address</label>
+        <div class="rule-url-row">
+          <input type="text" id="rule-url" maxlength="2048" autocomplete="off" spellcheck="false" data-i18n-placeholder="ruleUrlPlaceholder" placeholder="google.com/drive">
+          <button type="button" class="mini-button" id="rule-use-current" data-i18n="ruleUseCurrentButton">This page</button>
+        </div>
+
+        <div class="rule-add-row">
+          <label class="rule-seconds" for="rule-seconds">
+            <span data-i18n="ruleSecondsLabel">Every</span>
+            <input type="number" id="rule-seconds" min="1" max="86400" step="1" value="30" inputmode="numeric">
+            <span data-i18n="unitSecondsShort">s</span>
+          </label>
+          <button type="submit" class="primary rule-add-button" id="rule-add" data-i18n="ruleAddButton">Add rule</button>
+        </div>
+
+        <p class="error" id="rule-error" hidden></p>
+        <p class="rule-status" id="rule-status" hidden></p>
+      </form>
+
+      <ul class="rules-list" id="rules-list"></ul>
+      <p class="rules-empty" id="rules-empty" data-i18n="rulesEmpty" hidden>No auto-start rules yet.</p>
+    </div>
+  </section>
+
   <footer>
-    <span data-i18n="footerScope">Applies to this tab only</span>
+    <span data-i18n="footerScope">Manual refresh applies to this tab only</span>
     <kbd>Alt+Shift+R</kbd>
   </footer>
 
